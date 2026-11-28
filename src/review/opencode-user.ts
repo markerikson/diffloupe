@@ -80,7 +80,7 @@ export function globalConfigDir(env: NodeJS.ProcessEnv, home: string): string {
 export function systemConfigDir(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): string {
   if (platform === "win32") {
     const programData = env.ProgramData || env.PROGRAMDATA || env.ALLUSERSPROFILE || "C:\\ProgramData";
-    return path.win32.join(programData, "opencode");
+    return path.join(programData, "opencode");
   }
   if (platform === "darwin") return "/Library/Application Support/opencode";
   return "/etc/opencode";
