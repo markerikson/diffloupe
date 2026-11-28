@@ -27,6 +27,7 @@ permissions: {}
 
 env:
   DIFFLOUPE_VERSION: "0.5.0"
+  TILTH_VERSION: "0.9.0"
 
 jobs:
   review:
@@ -61,7 +62,40 @@ jobs:
       - uses: oven-sh/setup-bun@v2
 
       # DiffLoupe needs OpenCode 2.x, from @opencode/cli. `opencode-ai` is 1.x.
-      - run: npm install -g @opencode/cli@2.0.32 tilth@0.9.0 "@acemarke/diffloupe@$DIFFLOUPE_VERSION"
+      - run: npm install -g @opencode/cli@2.0.32 "@acemarke/diffloupe@$DIFFLOUPE_VERSION"
+
+      # tilth is built from crates.io: its npm package only downloads a binary
+      # from the project's GitHub releases, and that repository is gone. The
+      # build takes about three minutes; the cache makes later runs of the
+      # same PR skip it.
+      - name: Restore tilth
+        id: tilth
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/tilth/bin
+          key: tilth-${{ env.TILTH_VERSION }}-${{ runner.os }}-${{ runner.arch }}
+
+      # Built from the temp directory so a rust-toolchain.toml in your
+      # repository does not pick the compiler.
+      - name: Build tilth
+        if: steps.tilth.outputs.cache-hit != 'true'
+        timeout-minutes: 15
+        working-directory: ${{ runner.temp }}
+        run: cargo install tilth --version "$TILTH_VERSION" --locked --root "$RUNNER_TEMP/tilth"
+
+      # Saved right after the build, before the model runs, so nothing the
+      # review does can end up in the cache.
+      - name: Save tilth
+        if: steps.tilth.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ runner.temp }}/tilth/bin
+          key: ${{ steps.tilth.outputs.cache-primary-key }}
+
+      - name: Add tilth to PATH
+        run: |
+          echo "$RUNNER_TEMP/tilth/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/tilth/bin/tilth" --version
 
       - name: Doctor
         env:

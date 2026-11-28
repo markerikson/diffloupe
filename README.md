@@ -15,7 +15,7 @@ It is also a plain diff viewer. `diffloupe diff` shows the same grouped diff in 
 ## How a review works
 
 1. **Group.** The changed files are grouped into review units from links in the code: a name defined in one file and used in another, a test and its source, an import, a shared directory. Generated and lock files are skipped. Docs are listed but not reviewed in depth.
-2. **Review.** A small model first reads the whole diff and drafts what the change is for, so each reviewer knows what the parts it cannot see are doing. Each unit then gets its own reviewer agent, which reads the surrounding code with [tilth](https://github.com/jahala/tilth) and reports findings with evidence. Up to six run at once.
+2. **Review.** A small model first reads the whole diff and drafts what the change is for, so each reviewer knows what the parts it cannot see are doing. Each unit then gets its own reviewer agent, which reads the surrounding code with [tilth](https://crates.io/crates/tilth) and reports findings with evidence. Up to six run at once.
 3. **Coordinate.** A coordinator merges and deduplicates the findings, drops the ones it cannot verify, and checks the change against its stated intent: the PR description, `--intent`, or the commit messages.
 4. **Walk through.** A walkthrough pass orders the change into chapters and stops, with a "start here" list.
 
@@ -45,7 +45,7 @@ Findings about code the change did not add or modify are tagged **pre-existing**
 | [Bun](https://bun.sh) 1.3 or later | Runs the CLI and the server. |
 | `git` | |
 | [OpenCode](https://opencode.ai) 2.x | Runs every agent (`npm i -g @opencode/cli`; the older `opencode-ai` package is 1.x). Tested with 2.0.26. DiffLoupe writes its own OpenCode config for each run, so your agents, plugins and MCP servers are not used. Your default model and your `providers` block are. |
-| [tilth](https://github.com/jahala/tilth) | Code reading tools for the reviewers (`cargo install tilth`). Tested with 0.9.0. |
+| [tilth](https://crates.io/crates/tilth) | Code reading tools for the reviewers (`cargo install tilth`). Tested with 0.9.0. |
 | [`gh`](https://cli.github.com) | Only for pull requests. Run `gh auth login` first. |
 | A model provider credential | See [Credentials](#credentials). |
 

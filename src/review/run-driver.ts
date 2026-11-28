@@ -52,7 +52,7 @@ import {
 export const INSTALL_HINTS: Record<string, string> = {
   git: "https://git-scm.com/downloads",
   opencode: "https://opencode.ai/v2/docs/ (npm i -g @opencode/cli)",
-  tilth: "https://github.com/jahala/tilth (cargo install tilth)",
+  tilth: "https://crates.io/crates/tilth (cargo install tilth)",
   gh: "https://cli.github.com/ (then `gh auth login`)",
 };
 
