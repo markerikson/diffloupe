@@ -53,7 +53,7 @@ Findings about code the change did not add or modify are tagged **pre-existing**
 
 Run `diffloupe doctor` to check all of this, along with which models a review will use and where each credential comes from.
 
-**Cost.** With the built-in defaults (Claude Opus 5.5 for the reviewers and the coordinator, Claude Sonnet 5.5 for the walkthrough and group naming, Claude Haiku 5.5 for the intent draft at about $0.01), real runs so far cost about $0.10 for a one-file commit, about $1 for a small PR, and $4–5 for a large one. If your OpenCode config sets a default model, DiffLoupe uses it for every stage instead, which changes the cost. Use `--max-cost` or `maxCostUsd` to set a limit. The run page and `diffloupe runs` show what each run cost. Models whose provider reports no price show "cost not reported", and `--max-cost` cannot be enforced for them.
+**Cost.** With the built-in defaults (Claude Opus 5.5 for the reviewers and the coordinator, Claude Sonnet 5.5 for the walkthrough and group naming, Claude Haiku 5.5 for the intent draft at about $0.01), real runs so far cost about $0.10 for a one-file commit, about $1 for a small PR, and $4–5 for a large one. If your OpenCode config sets a default model, DiffLoupe uses it for every stage instead, which changes the cost. Use `--max-cost` or `maxCostUsd` to set a limit. The run page and `diffloupe runs` show what each run cost. Models whose provider reports no price show "cost not reported", and `--max-cost` cannot be enforced for them. Models run through a Claude subscription (`claude-agent`) report $0, so `--max-cost` does not limit them either.
 
 **Platforms.** Developed and tested on Linux and WSL2. On WSL the server binds `127.0.0.1` and the Windows browser reaches it through `localhost`. macOS should work but has not been tried. Native Windows works but is less tested than WSL. One known gap: cancelling a review on Windows stops the agents and their tilth servers, but a program an agent started through Git Bash can keep running until it finishes.
 
@@ -192,7 +192,7 @@ Runs are stored under `$XDG_DATA_HOME/diffloupe/runs/<id>/` (`~/.local/share/dif
 
 ### `diffloupe doctor`
 
-Checks Bun, git, OpenCode, tilth and `gh`; prints the model for each stage and where it came from, and the source of each provider credential; and shows how much disk the data directory uses. Exits non-zero if a review could not run. `--config <file>` includes a per-repo settings file in the model lookup. `--strict` also exits non-zero on warnings, such as `gh` not being logged in or a model with no known cost. `--json` prints the checks as a JSON array of `{ name, status, detail }`.
+Checks Bun, git, OpenCode, tilth and `gh` (and Claude Code when a `claude-agent` model is used); lists the OpenCode config files it found; prints the model for each stage and where it came from, and the source of each provider credential; and shows how much disk the data directory uses. Exits non-zero if a review could not run. `--config <file>` includes a per-repo settings file in the model lookup. `--strict` also exits non-zero on warnings, such as `gh` not being logged in or a model with no known cost. `--json` prints the checks as a JSON array of `{ name, status, detail }`.
 
 ### `diffloupe gate`
 
@@ -402,7 +402,9 @@ Every field is optional.
 | Cost limit (USD) | `maxCostUsd` | | `--max-cost` | | none |
 | Server address | `host`, `port` | | `--host`, `--port` | | `127.0.0.1:4517` |
 
-**Model lookup.** Each stage is looked up on its own. `REVIEW_*` environment variables win, then command-line options, then the per-repo settings file, then the user config, then the `model` in your global OpenCode config (`~/.config/opencode/opencode.json(c)`), then the built-in defaults. A model id without a `/` gets the provider prefix, so `claude-opus-5-5` means `anthropic/claude-opus-5-5`.
+**Model lookup.** Each stage is looked up on its own. `REVIEW_*` environment variables win, then command-line options, then the per-repo settings file, then the user config, then OpenCode's default `model`, then the built-in defaults. A model id without a `/` gets the provider prefix, so `claude-opus-5-5` means `anthropic/claude-opus-5-5`.
+
+**OpenCode's default model** is read from the same config files OpenCode reads, in its order: the global config (`~/.config/opencode/opencode.json(c)`), `OPENCODE_CONFIG`, project files from the reviewed repo up to the filesystem root, `.opencode/` folders, `OPENCODE_CONFIG_CONTENT`, and last the system config (`C:\ProgramData\opencode` on Windows, `/Library/Application Support/opencode` on macOS, `/etc/opencode` elsewhere). The system config also applies inside reviewer runs. If the default model's provider can't be used, the review stops and names the file the model came from; DiffLoupe does not fall back to its built-in models. `diffloupe doctor` lists the files it found and where each stage's model came from.
 
 **Effort** is passed to OpenCode as the model variant (`provider/model#high`), so it must be a variant the model offers. It is only added when you set it, or when the model is a built-in default. A model from your OpenCode config runs without a variant unless you set an effort. A `#variant` written in the model id always wins.
 
@@ -420,7 +422,9 @@ Each review agent runs OpenCode with its own data directory, so DiffLoupe has to
 2. `apiKeys.<provider>` in `~/.config/diffloupe/config.json`. It is passed to the OpenCode processes only, not to DiffLoupe's own environment.
 3. An API key you saved with `opencode auth login`. DiffLoupe reads it with `opencode auth export` and imports it into each agent's data directory, which is deleted when the agent exits.
 
-OAuth logins (such as a Claude or ChatGPT subscription) are not shared with the agents; use an API key for those providers. Providers that authenticate from the machine, such as Amazon Bedrock, Google Vertex, Ollama and LM Studio, are not checked. If a provider has no credential, the review stops before it starts and names the provider, the stage, and the ways to add one.
+Other OAuth logins (such as a ChatGPT subscription) are not shared with the agents; use an API key for those providers. Providers that authenticate from the machine, such as Amazon Bedrock, Google Vertex, Ollama and LM Studio, are not checked. If a provider has no credential, the review stops before it starts and names the provider, the stage, and the ways to add one.
+
+**Claude subscription (`claude-agent`).** OpenCode's `claude-agent` provider runs models through Claude Code with your Claude login. To use it, install Claude Code 2.1.248 or newer (`claude` on `PATH`, or `OPENCODE_CLAUDE_PATH`), connect Claude Agent in OpenCode with `/connect`, and pick a `claude-agent` model in OpenCode once so it saves Claude Code's model list. DiffLoupe copies that login and model list into each agent's data directory; the login holds no secret, since Claude Code keeps its own. These runs report a cost of $0, so `--max-cost` cannot limit them; the run prints a note when that applies. Each review slice is a separate Claude Code session, so large reviews count against your subscription's usage limits.
 
 The `diffloupe` command does not load `.env` files, so a `.env` in the repo you review cannot supply or override a key. `diffloupe doctor` shows which source each provider's credential comes from.
 

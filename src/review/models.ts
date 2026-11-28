@@ -187,3 +187,20 @@ export function providersInUse(
   }
   return out;
 }
+
+/** The stages using OpenCode's default model, and a sentence saying where it is set and how to override it. */
+export interface OpenCodeDefault {
+  stages: ReviewModelStage[];
+  hint: string;
+}
+
+/** Adds the OpenCode default-model hint when any of `stages` took OpenCode's default model. */
+export function withDefaultHint(
+  message: string,
+  stages: readonly ReviewModelStage[],
+  openCodeDefault: OpenCodeDefault | undefined,
+): string {
+  return openCodeDefault && stages.some((s) => openCodeDefault.stages.includes(s))
+    ? `${message} ${openCodeDefault.hint}`
+    : message;
+}

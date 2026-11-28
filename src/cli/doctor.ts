@@ -3,11 +3,13 @@ import path from "node:path";
 import { Command } from "commander";
 import pc from "picocolors";
 import { run } from "../review/core/lib/proc.ts";
-import { describeSource, MODEL_STAGES } from "../review/models.ts";
+import { CLAUDE_MIN_VERSION } from "../review/claude-agent.ts";
+import { MODEL_STAGES } from "../review/models.ts";
+import { describeConfigFile } from "../review/opencode-user.ts";
 import { INSTALL_HINTS, supportedOpenCode } from "../review/run-driver.ts";
 import { artifactsDir, dataDir, runsDir, scratchDir } from "../review/run-store.ts";
 import { loadReviewSettings, type ReviewSettings } from "../review/settings.ts";
-import { resolveRunSetup, type RunSetup } from "../review/setup.ts";
+import { describeModelSource, resolveRunSetup, zeroCostStages, type RunSetup } from "../review/setup.ts";
 import { loadConfig } from "../services/config.ts";
 import pkg from "../../package.json" with { type: "json" };
 
@@ -62,12 +64,14 @@ async function toolCheck(
   deps: DoctorDeps,
   name: string,
   missing: CheckStatus,
-  validate?: (version: string | null) => { status: CheckStatus; note?: string },
+  validate?: (version: string | null) => { status: CheckStatus; note?: string | undefined },
+  /** An executable already found, instead of looking `name` up on PATH. */
+  command?: string,
 ): Promise<Check> {
-  if (!deps.which(name)) {
+  if (!command && !deps.which(name)) {
     return { name, status: missing, detail: `not found on PATH. Install: ${INSTALL_HINTS[name] ?? name}` };
   }
-  const res = await deps.exec(name, ["--version"]);
+  const res = await deps.exec(command ?? name, ["--version"]);
   const version = res && res.code === 0 ? firstVersion(res.output) : null;
   const verdict = validate?.(version) ?? { status: "ok" };
   const detail = [version ?? "version unknown", verdict.note].filter(Boolean).join(", ");
@@ -117,21 +121,48 @@ export async function runDoctorChecks(deps: DoctorDeps): Promise<Check[]> {
     checks.push({ name: "models", status: "fail", detail: err instanceof Error ? err.message : String(err) });
   }
   if (setup) {
+    const files = setup.openCodeUser.files ?? [];
+    checks.push({
+      name: "opencode config",
+      status: "ok",
+      detail: files.length
+        ? files
+            .map((f) => (f.kind === "system" ? `${describeConfigFile(f)}, also applies to reviewer runs` : describeConfigFile(f)))
+            .join("; ")
+        : "no config files found",
+    });
     for (const stage of MODEL_STAGES) {
       const m = setup.models[stage];
-      checks.push({ name: `model: ${stage}`, status: "ok", detail: `${m.model} (${describeSource(m.source)})` });
+      checks.push({
+        name: `model: ${stage}`,
+        status: "ok",
+        detail: `${m.model} (${describeModelSource(m.source, setup.openCodeUser)})`,
+      });
     }
     if (!setup.catalog) {
       checks.push({ name: "model catalog", status: "warn", detail: "could not ask OpenCode for its models; not checked" });
     } else {
       for (const e of setup.catalog.errors) checks.push({ name: "model catalog", status: "fail", detail: e });
-      if (setup.catalog.zeroCost.length > 0) {
-        checks.push({
-          name: "model catalog",
-          status: "warn",
-          detail: `no cost reported for ${setup.catalog.zeroCost.join(", ")}: --max-cost cannot be enforced`,
-        });
-      }
+    }
+    if (setup.claude) {
+      for (const e of setup.claude.errors) checks.push({ name: "claude-agent models", status: "fail", detail: e });
+    }
+    const claudePath = setup.claudePath;
+    if (claudePath) {
+      const claudeVersion = (v: string | null) =>
+        v && versionAtLeast(v, CLAUDE_MIN_VERSION)
+          ? { status: "ok" as const, note: claudePath }
+          : { status: "fail" as const, note: `claude-agent needs Claude Code ${CLAUDE_MIN_VERSION} or newer` };
+      checks.push(await toolCheck(deps, "claude", "fail", claudeVersion, claudePath));
+    }
+    const zeroCost = zeroCostStages(setup);
+    if (zeroCost.length > 0) {
+      const subscription = setup.claude?.zeroCost.length ? " (claude-agent on a Claude subscription reports $0)" : "";
+      checks.push({
+        name: "cost",
+        status: "warn",
+        detail: `no cost reported for ${zeroCost.join(", ")}${subscription}: --max-cost cannot count their spend`,
+      });
     }
     for (const c of setup.credentials.coverage) {
       if (c.source === "none") continue;
@@ -189,7 +220,10 @@ export function createDoctorCommand(): Command {
   return new Command("doctor")
     .description("Check tools, models, credentials and disk use")
     .option("--config <file>", "Per-repo review settings, as passed to review")
-    .option("--strict", "Exit 1 on warnings too, for CI (a model with no reported cost makes --max-cost unenforceable)")
+    .option(
+      "--strict",
+      "Exit 1 on warnings too, for CI (a model with no reported cost, such as claude-agent on a subscription, makes --max-cost unenforceable)",
+    )
     .option("--json", "Print the checks as a JSON array instead of text")
     .action(async (options: { config?: string; strict?: boolean; json?: boolean }) => {
       const checks = await runDoctorChecks({
@@ -201,7 +235,7 @@ export function createDoctorCommand(): Command {
           const settings: ReviewSettings = options.config
             ? await loadReviewSettings(path.resolve(options.config))
             : {};
-          return resolveRunSetup({ settings, userConfig: await loadConfig() });
+          return resolveRunSetup({ settings, userConfig: await loadConfig(), cwd: process.cwd() });
         },
         dataSizes: async () => ({
           runs: await dirSize(runsDir()),

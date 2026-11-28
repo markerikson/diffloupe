@@ -34,9 +34,17 @@ import {
   runDir,
   writeRun,
 } from "./run-store.ts";
-import { describeSource, MODEL_STAGES } from "./models.ts";
+import { MODEL_STAGES } from "./models.ts";
 import { loadReviewSettings, settingsInstructions, settingsToConfig, type ReviewSettings } from "./settings.ts";
-import { resolveRunSetup, runModels, setupConfig } from "./setup.ts";
+import {
+  costLimitNote,
+  describeModelSource,
+  resolveRunSetup,
+  runModels,
+  setupConfig,
+  setupErrors,
+  zeroCostStages,
+} from "./setup.ts";
 import {
   needsRemoteCopy,
   openRemoteCopy,
@@ -257,9 +265,10 @@ export async function prepareRun(
         settings,
         userConfig,
         stages,
+        cwd: repo,
       })
     : undefined;
-  const problems = setup ? [...setup.credentials.errors, ...(setup.catalog?.errors ?? [])] : [];
+  const problems = setup ? setupErrors(setup) : [];
   if (problems.length) throw new TargetError(problems.join("\n"));
   const config: Partial<ReviewConfig> = {
     artifacts: artifactsDir(),
@@ -291,17 +300,11 @@ export async function prepareRun(
   if (setup) {
     for (const stage of stages) {
       const m = setup.models[stage];
-      log(`  ${stage}: ${m.model} (${describeSource(m.source)})`);
+      log(`  ${stage}: ${m.model} (${describeModelSource(m.source, setup.openCodeUser)})`);
     }
     for (const warning of setup.credentials.warnings) log(`  warning: ${warning}`);
   }
-  if (maxCostUsd !== undefined) {
-    log(
-      setup?.catalog?.zeroCost.includes("review")
-        ? "  cost limit not enforced: models report no cost"
-        : `  cost limit $${maxCostUsd.toFixed(2)}`,
-    );
-  }
+  if (maxCostUsd !== undefined) log(`  ${costLimitNote(maxCostUsd, stages, setup ? zeroCostStages(setup) : [])}`);
   if (resolved.skippedUntracked.length) {
     log(`  skipped ${resolved.skippedUntracked.length} untracked file(s) over 1 MB:`);
     for (const f of resolved.skippedUntracked) log(`    ${f}`);

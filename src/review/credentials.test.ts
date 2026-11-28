@@ -67,18 +67,69 @@ describe("planCredentials", () => {
     expect(plan.coverage[0]?.source).toBe("opencode");
   });
 
-  test("OAuth logins are skipped with a warning and fail preflight", () => {
+  test("OAuth logins are not copied and fail preflight without suggesting another login", () => {
     const plan = planCredentials({ providers: providers([["openai", ["walkthrough"]]]), env: {}, saved });
     expect(plan.imports).toEqual([]);
-    expect(plan.warnings.join("\n")).toMatch(/openai login that is not an API key/);
     expect(plan.errors).toEqual([
-      "No credential for provider `openai` (used by models.walkthrough). Run `opencode auth login openai`, set OPENAI_API_KEY, or add apiKeys.openai to ~/.config/diffloupe/config.json.",
+      "OpenCode's openai login is not an API key, and DiffLoupe can only copy API keys (used by models.walkthrough). To fix, set OPENAI_API_KEY, or add apiKeys.openai to ~/.config/diffloupe/config.json.",
     ]);
   });
 
   test("a missing credential for a known provider names it", () => {
     const plan = planCredentials({ providers: providers([["openrouter", ["review", "coordinator"]]]), env: {}, saved: [] });
-    expect(plan.errors[0]).toMatch(/provider `openrouter` \(used by models.review, models.coordinator\)/);
+    expect(plan.errors).toEqual([
+      "No credential for provider `openrouter` (used by models.review, models.coordinator). To fix, run `opencode auth login openrouter`, set OPENROUTER_API_KEY, or add apiKeys.openrouter to ~/.config/diffloupe/config.json.",
+    ]);
+  });
+
+  test("errors for OpenCode's default model say where it came from", () => {
+    const plan = planCredentials({
+      providers: providers([["openrouter", ["review", "coordinator"]]]),
+      env: {},
+      saved: [],
+      openCodeDefault: { stages: ["review"], hint: "HINT" },
+    });
+    expect(plan.errors[0]).toEndWith(" HINT");
+  });
+});
+
+describe("planCredentials for claude-agent", () => {
+  const login: SavedCredential = {
+    id: "cred_claude",
+    integrationID: "claude-agent",
+    active: true,
+    value: { type: "external", methodID: "claude-login" },
+  };
+
+  test("imports the Claude Code login when claude is installed", () => {
+    const plan = planCredentials({
+      providers: providers([["claude-agent", ["review"]]]),
+      env: {},
+      saved: [...saved, login],
+      claudePath: "/bin/claude",
+    });
+    expect(plan.errors).toEqual([]);
+    expect(plan.imports).toEqual([login]);
+    expect(plan.coverage[0]).toMatchObject({ source: "opencode", detail: "Claude Code login (/bin/claude)" });
+  });
+
+  test("fails when claude is not installed", () => {
+    const plan = planCredentials({ providers: providers([["claude-agent", ["review"]]]), env: {}, saved: [login] });
+    expect(plan.imports).toEqual([]);
+    expect(plan.errors[0]).toMatch(/`claude` CLI was not found/);
+  });
+
+  test("fails without a login, with the default-model hint", () => {
+    const plan = planCredentials({
+      providers: providers([["claude-agent", ["review"]]]),
+      env: {},
+      saved,
+      claudePath: "/bin/claude",
+      openCodeDefault: { stages: ["review"], hint: "HINT" },
+    });
+    expect(plan.errors).toEqual([
+      "OpenCode has no Claude Code login (used by models.review). Connect Claude Agent in OpenCode with /connect, then run DiffLoupe again. HINT",
+    ]);
   });
 
   test("ambient providers and unknown providers do not fail", () => {

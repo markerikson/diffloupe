@@ -224,6 +224,12 @@ export let CHILD_ENV: Record<string, string> = {};
  * imports nothing. Holds API keys, so it is never written anywhere but stdin.
  */
 export let AUTH_IMPORT = "";
+/**
+ * Plugin storage rows to write into every call's database, as a JSON array of
+ * `{ key, value }`. Empty writes nothing. Used for `claude-agent`'s model list,
+ * which a fresh data directory does not have yet.
+ */
+export let PLUGIN_STORAGE = "";
 
 export interface ReviewConfig {
   provider: string;
@@ -254,6 +260,7 @@ export interface ReviewConfig {
   providers: Record<string, unknown>;
   childEnv: Record<string, string>;
   authImport: string;
+  pluginStorage: string;
 }
 
 /**
@@ -299,6 +306,7 @@ export function applyConfig(o: Partial<ReviewConfig>): void {
   if (o.providers !== undefined) PROVIDERS = o.providers;
   if (o.childEnv !== undefined) CHILD_ENV = o.childEnv;
   if (o.authImport !== undefined) AUTH_IMPORT = o.authImport;
+  if (o.pluginStorage !== undefined) PLUGIN_STORAGE = o.pluginStorage;
 }
 
 /** Aborted when the run is cancelled. Assigned by runReview(). */

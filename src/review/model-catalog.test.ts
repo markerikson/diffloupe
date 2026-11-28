@@ -43,4 +43,28 @@ describe("checkModels", () => {
       "intent",
     ]);
   });
+
+  test("an empty cost list counts as zero-priced; a missing one does not", () => {
+    const listed: CatalogModel[] = [
+      ...catalog,
+      { id: "sub", providerID: "custom", cost: [] },
+      { id: "unknown", providerID: "custom" },
+    ];
+    const models = resolveModels({ cli: { models: { review: "custom/sub", coordinator: "custom/unknown" } } });
+    expect(checkModels(models, listed, ["review", "coordinator"]).zeroCost).toEqual(["review"]);
+  });
+
+  test("claude-agent models are left to the saved Claude Code list", () => {
+    const listed: CatalogModel[] = [...catalog, { id: "opus", providerID: "claude-agent", cost: [] }];
+    const models = resolveModels({ cli: { models: { review: "claude-agent/missing" } } });
+    expect(checkModels(models, listed, ["review"])).toEqual({ errors: [], zeroCost: [] });
+  });
+
+  test("errors for OpenCode's default model add the hint", () => {
+    const res = checkModels(resolveModels({ openCodeModel: "anthropic/claude-nope" }), catalog, ["review"], {
+      stages: ["review"],
+      hint: "HINT",
+    });
+    expect(res.errors[0]).toEndWith(" HINT");
+  });
 });
