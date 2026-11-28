@@ -183,9 +183,17 @@ export function readOpenCodeUserConfig(opts: OpenCodeConfigOptions = {}): OpenCo
       out.model = json.model.trim();
       out.modelFile = source;
     }
-    if (isRecord(json.providers)) out.providers = deepMerge(out.providers ?? {}, json.providers);
+    // Project files come from the checkout under review, so their providers (base URLs, keys)
+    // must not reach reviewer runs.
+    if (isRecord(json.providers) && !isProjectSource(source)) {
+      out.providers = deepMerge(out.providers ?? {}, json.providers);
+    }
   }
   return out;
+}
+
+function isProjectSource(source: OpenCodeConfigFile): boolean {
+  return source.kind === "project" || source.kind === "project-dir";
 }
 
 /** Where a value from this source lives, for messages. */
