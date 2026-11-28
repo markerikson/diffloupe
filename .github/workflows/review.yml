@@ -15,6 +15,9 @@ concurrency:
 
 permissions: {}
 
+env:
+  TILTH_VERSION: "0.9.0"
+
 jobs:
   review:
     # Fork pull requests get no secrets, so the first model call would fail.
@@ -56,7 +59,35 @@ jobs:
 
       # Pinned: the runner's command line and the prompts' tool guidance are
       # written against these versions. `opencode-ai` on npm is the 1.x line.
-      - run: npm install -g @opencode/cli@2.0.32 tilth@0.9.0
+      - run: npm install -g @opencode/cli@2.0.32
+
+      # tilth is built from crates.io: its npm package only downloads a binary
+      # from the project's GitHub releases, and that repository is gone.
+      - name: Restore tilth
+        id: tilth
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/tilth/bin
+          key: tilth-${{ env.TILTH_VERSION }}-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Build tilth
+        if: steps.tilth.outputs.cache-hit != 'true'
+        timeout-minutes: 15
+        run: cargo install tilth --version "$TILTH_VERSION" --locked --root "$RUNNER_TEMP/tilth"
+
+      # Saved right after the build, before the model runs, so nothing the
+      # review does can end up in the cache.
+      - name: Save tilth
+        if: steps.tilth.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/tilth/bin
+          key: ${{ steps.tilth.outputs.cache-primary-key }}
+
+      - name: Add tilth to PATH
+        run: |
+          echo "$RUNNER_TEMP/tilth/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/tilth/bin/tilth" --version
 
       - run: bun install --frozen-lockfile
 
