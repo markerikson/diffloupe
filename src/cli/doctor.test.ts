@@ -97,7 +97,38 @@ describe("doctor", () => {
     };
     const checks = await runDoctorChecks(deps({ setup: async () => broken }));
     const statuses = checks.filter((c) => c.name === "credentials" || c.name === "model catalog").map((c) => c.status);
-    expect(statuses.toSorted()).toEqual(["fail", "fail", "warn"]);
+    expect(statuses.toSorted()).toEqual(["fail", "fail"]);
+    expect(byName(checks, "cost")?.status).toBe("warn");
+  });
+
+  test("claude-agent: config file, Claude Code version and subscription cost", async () => {
+    const systemFile = { kind: "system" as const, path: "C:\\ProgramData\\opencode\\opencode.json" };
+    const claude: RunSetup = {
+      ...setup,
+      models: {
+        ...setup.models,
+        review: { model: "claude-agent/haiku", provider: "claude-agent", id: "haiku", source: "opencode" },
+      },
+      openCodeUser: { files: [systemFile], model: "claude-agent/haiku", modelFile: systemFile },
+      claude: { errors: [], zeroCost: ["review"], seed: [] },
+      claudePath: "/opt/claude",
+    };
+    const versions = (claudeVersion: string): DoctorDeps["exec"] => async (cmd) => ({
+      code: 0,
+      output: cmd === "/opt/claude" ? claudeVersion : (VERSIONS[cmd] ?? ""),
+    });
+    const checks = await runDoctorChecks(deps({ setup: async () => claude, exec: versions("2.1.250 (Claude Code)") }));
+    expect(byName(checks, "opencode config")?.detail).toBe(
+      "C:\\ProgramData\\opencode\\opencode.json (OpenCode system config), also applies to reviewer runs",
+    );
+    expect(byName(checks, "model: review")?.detail).toBe(
+      "claude-agent/haiku (OpenCode default model, from C:\\ProgramData\\opencode\\opencode.json (OpenCode system config))",
+    );
+    expect(byName(checks, "claude")).toEqual({ name: "claude", status: "ok", detail: "2.1.250, /opt/claude" });
+    expect(byName(checks, "cost")?.detail).toContain("Claude subscription");
+
+    const old = await runDoctorChecks(deps({ setup: async () => claude, exec: versions("2.0.1") }));
+    expect(byName(old, "claude")?.status).toBe("fail");
   });
 
   test("helpers", () => {

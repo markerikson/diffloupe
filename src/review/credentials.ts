@@ -9,12 +9,15 @@
  * 3. an API key saved with `opencode auth login`, read with `opencode auth export`
  *    and imported into each call's private data directory
  *
- * OAuth logins are not copied. Providers that authenticate from the machine
- * (Bedrock, Vertex, local servers) are not checked.
+ * OAuth logins are not copied. The Claude Code login used by `claude-agent`
+ * holds no secret, so it is copied; the `claude` CLI then authenticates.
+ * Providers that authenticate from the machine (Bedrock, Vertex, local
+ * servers) are not checked.
  */
+import { CLAUDE_AGENT_PROVIDER, CLAUDE_LOGIN_METHOD } from "./claude-agent.ts";
 import { run } from "./core/lib/proc.ts";
 import type { ReviewModelStage } from "./options.ts";
-import { STAGE_SETTING } from "./models.ts";
+import { STAGE_SETTING, withDefaultHint, type OpenCodeDefault } from "./models.ts";
 
 /** Environment variables OpenCode reads a key from, for the common providers. */
 export const PROVIDER_ENV: Record<string, string[]> = {
@@ -81,6 +84,10 @@ export interface CredentialInputs {
   userProviders?: Record<string, unknown>;
   /** `opencode auth export`; undefined when it was not read or failed. */
   saved?: SavedCredential[];
+  /** The `claude` executable, when `claude-agent` is in use. */
+  claudePath?: string;
+  /** Appended to errors for stages whose model is OpenCode's default model. */
+  openCodeDefault?: OpenCodeDefault;
 }
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -115,18 +122,59 @@ export function needsSavedCredentials(inputs: Omit<CredentialInputs, "saved">): 
   return false;
 }
 
-function missingMessage(provider: string, stages: ReviewModelStage[], envNames: string[]): string {
-  const used = stages.map((s) => STAGE_SETTING[s]).join(", ");
-  const envHint = envNames[0] ? `set ${envNames[0]}, ` : "";
-  return (
-    `No credential for provider \`${provider}\` (used by ${used}). ` +
-    `Run \`opencode auth login ${provider}\`, ${envHint}or add apiKeys.${provider} to ~/.config/diffloupe/config.json.`
+function usedBy(stages: ReviewModelStage[]): string {
+  return stages.map((s) => STAGE_SETTING[s]).join(", ");
+}
+
+function missingMessage(provider: string, stages: ReviewModelStage[], envNames: string[], hasLogin: boolean): string {
+  const fixes = [
+    ...(hasLogin ? [] : [`run \`opencode auth login ${provider}\``]),
+    ...(envNames[0] ? [`set ${envNames[0]}`] : []),
+    `add apiKeys.${provider} to ~/.config/diffloupe/config.json`,
+  ];
+  const last = fixes.pop();
+  const list = fixes.length ? `${fixes.join(", ")}, or ${last}` : last;
+  const lead = hasLogin
+    ? `OpenCode's ${provider} login is not an API key, and DiffLoupe can only copy API keys`
+    : `No credential for provider \`${provider}\``;
+  return `${lead} (used by ${usedBy(stages)}). To fix, ${list}.`;
+}
+
+function planClaudeAgent(inputs: CredentialInputs, stages: ReviewModelStage[], plan: CredentialPlan): void {
+  const provider = CLAUDE_AGENT_PROVIDER;
+  const login = (inputs.saved ?? []).find(
+    (c) => c.integrationID === provider && c.value?.type === "external" && c.value.methodID === CLAUDE_LOGIN_METHOD,
   );
+  const fail = (message: string) => {
+    plan.coverage.push({ provider, stages, source: "none", detail: "" });
+    plan.errors.push(withDefaultHint(message, stages, inputs.openCodeDefault));
+  };
+  if (!login) {
+    fail(
+      inputs.saved
+        ? `OpenCode has no Claude Code login (used by ${usedBy(stages)}). Connect Claude Agent in OpenCode with /connect, then run DiffLoupe again.`
+        : `Could not read OpenCode's logins with \`opencode auth export\`, so the Claude Code login (used by ${usedBy(stages)}) can't be copied.`,
+    );
+    return;
+  }
+  if (!inputs.claudePath) {
+    fail(
+      `Claude Code's \`claude\` CLI was not found on PATH or in OPENCODE_CLAUDE_PATH (used by ${usedBy(stages)}). ` +
+        "Install Claude Code and run `claude auth login`.",
+    );
+    return;
+  }
+  plan.imports.push({ ...login, active: true });
+  plan.coverage.push({ provider, stages, source: "opencode", detail: `Claude Code login (${inputs.claudePath})` });
 }
 
 export function planCredentials(inputs: CredentialInputs): CredentialPlan {
   const plan: CredentialPlan = { childEnv: {}, imports: [], coverage: [], warnings: [], errors: [] };
   for (const [provider, stages] of inputs.providers) {
+    if (provider === CLAUDE_AGENT_PROVIDER) {
+      planClaudeAgent(inputs, stages, plan);
+      continue;
+    }
     const cover = (source: CredentialSource, detail: string) =>
       plan.coverage.push({ provider, stages, source, detail });
     const envNames = envNamesFor(provider, inputs.userProviders);
@@ -164,12 +212,6 @@ export function planCredentials(inputs: CredentialInputs): CredentialPlan {
       continue;
     }
     const hasOAuth = saved.length > 0;
-    if (hasOAuth) {
-      plan.warnings.push(
-        `OpenCode has a ${provider} login that is not an API key; DiffLoupe does not copy those. ` +
-          `Set ${envNames[0] ?? "an API key"} or add apiKeys.${provider} to ~/.config/diffloupe/config.json.`,
-      );
-    }
 
     if (providerBlockHasKey(provider, inputs.userProviders)) {
       cover("providers", `providers.${provider} in the OpenCode config`);
@@ -182,7 +224,7 @@ export function planCredentials(inputs: CredentialInputs): CredentialPlan {
 
     cover("none", "");
     if (PROVIDER_ENV[provider] || hasOAuth) {
-      plan.errors.push(missingMessage(provider, stages, envNames));
+      plan.errors.push(withDefaultHint(missingMessage(provider, stages, envNames, hasOAuth), stages, inputs.openCodeDefault));
     } else {
       plan.warnings.push(
         `No credential found for provider \`${provider}\`; assuming OpenCode can reach it without one. ` +

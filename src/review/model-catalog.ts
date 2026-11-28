@@ -7,8 +7,15 @@
  * not an error here: the credential check covers it. Any failure to read the
  * catalog skips the check.
  */
+import { CLAUDE_AGENT_PROVIDER } from "./claude-agent.ts";
 import { run } from "./core/lib/proc.ts";
-import { MODEL_STAGES, STAGE_SETTING, type ResolvedModels } from "./models.ts";
+import {
+  MODEL_STAGES,
+  STAGE_SETTING,
+  withDefaultHint,
+  type OpenCodeDefault,
+  type ResolvedModels,
+} from "./models.ts";
 import type { ReviewModelStage } from "./options.ts";
 
 export interface CatalogModel {
@@ -21,8 +28,8 @@ export interface CatalogModel {
 
 export interface CatalogCheck {
   errors: string[];
-  /** Stages whose model the catalog prices at zero. */
-  zeroCost: string[];
+  /** Stages whose model the catalog prices at zero, or lists with no prices. */
+  zeroCost: ReviewModelStage[];
 }
 
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -48,17 +55,24 @@ export function checkModels(
   models: ResolvedModels,
   catalog: CatalogModel[],
   stages: readonly ReviewModelStage[] = MODEL_STAGES,
+  openCodeDefault?: OpenCodeDefault,
 ): CatalogCheck {
   const out: CatalogCheck = { errors: [], zeroCost: [] };
   for (const stage of stages) {
     const m = models[stage];
+    // Checked against the list saved in the user's database instead; see claude-agent.ts.
+    if (m.provider === CLAUDE_AGENT_PROVIDER) continue;
     const fromProvider = catalog.filter((c) => c.providerID === m.provider);
     if (!fromProvider.length) continue;
     const entry = fromProvider.find((c) => c.id === m.id || c.modelID === m.id);
     const fail = (reason: string) =>
       out.errors.push(
-        `Model \`${m.model}\` is not available in OpenCode: ${reason}. ` +
-          `Set \`${STAGE_SETTING[stage]}\` in ~/.config/diffloupe/config.json or pass --model ${stage}=<provider/model>.`,
+        withDefaultHint(
+          `Model \`${m.model}\` is not available in OpenCode: ${reason}. ` +
+            `Set \`${STAGE_SETTING[stage]}\` in ~/.config/diffloupe/config.json or pass --model ${stage}=<provider/model>.`,
+          [stage],
+          openCodeDefault,
+        ),
       );
     if (!entry) {
       fail(`provider \`${m.provider}\` has no model \`${m.id}\``);
@@ -73,8 +87,7 @@ export function checkModels(
       );
       continue;
     }
-    const costs = entry.cost ?? [];
-    if (costs.length && costs.every((c) => !c.input && !c.output)) out.zeroCost.push(stage);
+    if (entry.cost && entry.cost.every((c) => !c.input && !c.output)) out.zeroCost.push(stage);
   }
   return out;
 }

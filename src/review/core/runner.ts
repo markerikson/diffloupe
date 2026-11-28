@@ -17,9 +17,11 @@ import {
   PROVIDERS,
   CHILD_ENV,
   AUTH_IMPORT,
+  PLUGIN_STORAGE,
   repoName,
 } from "./config.ts";
 import { run } from "./lib/proc.ts";
+import { seedPluginStorage, type PluginStorageRow } from "../claude-agent.ts";
 
 // ---------------------------------------------------------------- cancellation
 
@@ -495,7 +497,8 @@ export async function openCodeInvocation(
       // guidance pointing at a missing one is advice the model cannot follow.
       REVIEW_GOVERNOR_EXPECT_TOOLS: [...new Set(guidance.match(/\btilth_tilth_\w+/g) ?? [])].join(","),
     },
-    unsetEnv: ["OPENCODE_CONFIG", "OPENCODE_CONFIG_CONTENT", "OPENCODE_CLI_CONFIG_CONTENT"],
+    // OPENCODE_DB would point every call at one database, the user's own.
+    unsetEnv: ["OPENCODE_CONFIG", "OPENCODE_CONFIG_CONTENT", "OPENCODE_CLI_CONFIG_CONTENT", "OPENCODE_DB"],
     rawExt: "stdout.ndjson",
     parse: (stdout) => readOpenCodeUsage(usageFile) ?? sumOpenCodeStream(stdout),
     tools: (stdout) => summarizeOpenCodeTools(stdout, SUBJECT),
@@ -719,20 +722,27 @@ export async function agent(
   }
 }
 
-/** Imports the run's saved credentials into a call's fresh data directory. */
+/**
+ * Imports the run's saved credentials into a call's fresh data directory, then
+ * writes the plugin storage rows into its database. The import also creates
+ * that database, so it runs (with nothing to import) when only rows are set.
+ */
 async function importCredentials(env: Record<string, string | undefined>, dataDir: string | undefined): Promise<void> {
-  if (!AUTH_IMPORT || !dataDir) return;
+  if ((!AUTH_IMPORT && !PLUGIN_STORAGE) || !dataDir) return;
   await mkdir(dataDir, { recursive: true, mode: 0o700 });
   await chmod(dataDir, 0o700);
   const res = await run("opencode", ["auth", "import", "--standalone"], {
     env: env as NodeJS.ProcessEnv,
     cwd: SUBJECT,
-    input: AUTH_IMPORT,
+    input: AUTH_IMPORT || "[]",
     allowFail: true,
     timeoutMs: 60_000,
   });
   if (res.code !== 0) {
     throw new Error(`opencode auth import failed (exit ${res.code}): ${res.stderr.trim().slice(0, 500)}`);
+  }
+  if (PLUGIN_STORAGE) {
+    seedPluginStorage(path.join(dataDir, "opencode", "opencode.db"), JSON.parse(PLUGIN_STORAGE) as PluginStorageRow[]);
   }
 }
 
