@@ -13,6 +13,7 @@
  *   PR            pull request number to post to (required)
  *   HEAD          the reviewed commit sha (required)
  *   ARTIFACT_URL  replaces the run-page link in the summary's detail line
+ *   VIEWER_URL    replaces the run page in the summary's review viewer links
  *   DRY_RUN       "0" sends. Anything else, including unset, only prints.
  *   GH_TOKEN      passed through to gh
  *
@@ -63,6 +64,7 @@ export interface PostTarget {
   pr: string;
   head: string;
   artifactUrl?: string | undefined;
+  viewerUrl?: string | undefined;
 }
 
 export interface PostDeps {
@@ -110,7 +112,7 @@ export function checkedEndpoints(payloads: Payloads, slug: string, pr: string): 
   expect(payloads.summary.endpoint, summary);
   expect(payloads.review.endpoint, review);
 
-  const escaped = slug.replace(/[.*+?^${}()|[\]\\-]/g, "\\$&");
+  const escaped = escapeRegExp(slug);
   const replyPattern = new RegExp(`^repos/${escaped}/pulls/${pr}/comments/(\\d+)/replies$`);
   const replies = payloads.replies.map((r) => {
     const m = replyPattern.exec(r.endpoint);
@@ -135,6 +137,31 @@ export function linkDetailArtifact(body: string, artifactUrl?: string): string {
   if (!url || findMarker(body, "stopped")) return body;
   const linked = body.replace(/(\[Full review detail\]\()[^)]*(\))/, `$1${url}$2`);
   return linked.length <= COMMENT_LIMIT ? linked : body;
+}
+
+/**
+ * Points the summary's review viewer links at the uploaded viewer file. The
+ * review wrote them against the run page with the route in the fragment; the
+ * fragment stays, so each link still opens its stop or finding. With no usable
+ * URL (the viewer was not written or not uploaded) the "Open the interactive
+ * review" paragraph is dropped, since it would only open the run page. Like
+ * `linkDetailArtifact`, a stopped summary and a swap that would pass the limit
+ * keep their links.
+ */
+export function linkViewer(body: string, viewerUrl: string | undefined, slug: string): string {
+  if (findMarker(body, "stopped")) return body;
+  const url = viewerUrl?.trim();
+  const repo = escapeRegExp(slug);
+  if (!url || !new RegExp(`^https://github\\.com/${repo}/actions/runs/\\d+/artifacts/\\d+$`).test(url)) {
+    return body.replace(/^🧭 \*\*\[Open the interactive review\]\([^\s()]*\)\*\*[^\n]*\n\n/m, "");
+  }
+  const runLink = new RegExp(`\\(https://[^\\s()#]+/${repo}/actions/runs/\\d+(#/runs/[^\\s()]*)\\)`, "g");
+  const linked = body.replace(runLink, (_match, fragment: string) => `(${url}${fragment})`);
+  return linked.length <= COMMENT_LIMIT ? linked : body;
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\-]/g, "\\$&");
 }
 
 /**
@@ -233,7 +260,7 @@ export async function postPayloads(
     log("summary comment:");
     const raw = payloads.summary.body.body;
     if (typeof raw !== "string") throw new Error("payload summary has no body");
-    const body = { body: linkDetailArtifact(raw, target.artifactUrl) };
+    const body = { body: linkDetailArtifact(linkViewer(raw, target.viewerUrl, slug), target.artifactUrl) };
     // Creating a comment without finding the existing one would leave two
     // summaries on the pull request, so a failed lookup skips the summary.
     const comments = (await deps.list(`repos/${slug}/issues/${pr}/comments`)) as IssueComment[];
@@ -341,7 +368,7 @@ async function main(): Promise<number> {
   const dryRun = process.env.DRY_RUN !== "0";
   const failures = await postPayloads(
     payloads,
-    { slug, pr, head, artifactUrl: process.env.ARTIFACT_URL },
+    { slug, pr, head, artifactUrl: process.env.ARTIFACT_URL, viewerUrl: process.env.VIEWER_URL },
     { dryRun, deps: { send: ghSend, list: ghList, log: (line) => console.log(line) } },
   );
   if (dryRun) console.log("\nDRY RUN — nothing was sent. Set DRY_RUN=0 to post.");

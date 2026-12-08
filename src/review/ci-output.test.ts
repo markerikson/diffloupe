@@ -1,11 +1,13 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { loadFixture } from "./__fixtures__/load.ts";
 import { buildResult, failsGate, writeOutDir } from "./ci-output.ts";
-import { artifactsDir, runDir } from "./run-store.ts";
+import { artifactsDir, runDir, writeRun } from "./run-store.ts";
+import { viewerFileName } from "./viewer.ts";
 import type { ReviewRun, RunFinding } from "../types/review-run.ts";
+import { VIEWER_DATA_PLACEHOLDER, VIEWER_LANGS_PLACEHOLDER } from "../types/viewer.ts";
 import { VERSION } from "../version.ts";
 
 const largePr = loadFixture("large-pr").build();
@@ -27,7 +29,15 @@ describe("buildResult", () => {
       round: 2,
       meta: { ...largePr.meta, costUsd: 1.5, wallMs: 9000, budgetStopped: true, reviewScope: "incremental" },
     };
-    const r = buildResult(run, { id: "x", status: "complete", runDir: "/runs/x", payloads: "/out/payloads.json", outDir: "/out", skippedSlices: 2 });
+    const r = buildResult(run, {
+      id: "x",
+      status: "complete",
+      runDir: "/runs/x",
+      payloads: "/out/payloads.json",
+      viewerFile: "x.html",
+      outDir: "/out",
+      skippedSlices: 2,
+    });
     expect(r).toMatchObject({
       id: "x",
       status: "complete",
@@ -38,6 +48,7 @@ describe("buildResult", () => {
       outDir: "/out",
       payloads: "/out/payloads.json",
       artifactName: `ai-code-review-42-${run.head.slice(0, 9)}`,
+      viewerFile: "x.html",
       costUsd: 1.5,
       wallMs: 9000,
       budgetStopped: true,
@@ -72,7 +83,17 @@ describe("buildResult", () => {
 
   test("a run that failed before saving anything", () => {
     const r = buildResult(null, { id: "x", status: "failed", runDir: "/runs/x" });
-    expect(r).toMatchObject({ reviewed: false, pr: null, head: null, artifactName: null, payloads: null, costUsd: 0, round: 1, progress: null });
+    expect(r).toMatchObject({
+      reviewed: false,
+      pr: null,
+      head: null,
+      artifactName: null,
+      payloads: null,
+      viewerFile: null,
+      costUsd: 0,
+      round: 1,
+      progress: null,
+    });
     expect(r.findings.total).toBe(0);
   });
 
@@ -137,5 +158,30 @@ describe("writeOutDir", () => {
     const out = path.join(tmp, "out-skipped");
     const written = await writeOutDir("run-1", out, { payloads: false });
     expect(written.sort()).toEqual(["review.md", "run-1.detail.md", "run.json"]);
+  });
+
+  test("writes the review viewer beside the patch for a saved run", async () => {
+    const viewerDir = path.join(tmp, "viewer");
+    await mkdir(path.join(viewerDir, "viewer-langs"), { recursive: true });
+    await writeFile(
+      path.join(viewerDir, "viewer.html"),
+      `<script type="application/json" id="dl-data">${VIEWER_DATA_PLACEHOLDER}</script>${VIEWER_LANGS_PLACEHOLDER}`,
+    );
+    await writeFile(path.join(viewerDir, "viewer-langs", "index.json"), "{}");
+    await mkdir(runDir(largePr.id), { recursive: true });
+    await writeRun(largePr);
+    await writeFile(path.join(runDir(largePr.id), "diff.patch"), "diff --git a/x b/x\n");
+
+    const savedViewerDir = process.env.DIFFLOUPE_VIEWER_DIR;
+    process.env.DIFFLOUPE_VIEWER_DIR = viewerDir;
+    try {
+      const out = path.join(tmp, "out-viewer");
+      const written = await writeOutDir(largePr.id, out);
+      expect(written.sort()).toEqual(["diff.patch", viewerFileName(largePr.id), "run.json"]);
+      expect(await readFile(path.join(out, viewerFileName(largePr.id)), "utf8")).toContain(`"id":"${largePr.id}"`);
+    } finally {
+      if (savedViewerDir === undefined) delete process.env.DIFFLOUPE_VIEWER_DIR;
+      else process.env.DIFFLOUPE_VIEWER_DIR = savedViewerDir;
+    }
   });
 });

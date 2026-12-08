@@ -9,6 +9,7 @@ import { VERSION } from "../version.ts";
 import { artifactName, FINDINGS_FILE, isMinor } from "./core/render.ts";
 import { SEVERITY_ORDER } from "./export.ts";
 import { artifactsDir, runDir } from "./run-store.ts";
+import { viewerFileName, writeViewer } from "./viewer.ts";
 
 export type ResultStatus = "complete" | "failed" | "cancelled" | "skipped";
 export type SkipReason = "no-code-files" | "over-size-limit" | "round-limit";
@@ -25,6 +26,8 @@ export interface CiResult {
   outDir: string | null;
   payloads: string | null;
   artifactName: string | null;
+  /** The single-file review viewer's name inside `outDir`. Null without `--out` or when it was not written. */
+  viewerFile: string | null;
   costUsd: number;
   wallMs: number;
   budgetStopped: boolean;
@@ -51,6 +54,7 @@ export interface ResultExtras {
   skipReason?: SkipReason | null;
   outDir?: string | null;
   payloads?: string | null;
+  viewerFile?: string | null;
   skippedSlices?: number;
   /** In GitHub mode, the round counted from the PR's summary comment instead of local runs. */
   round?: number | undefined;
@@ -74,6 +78,7 @@ export function buildResult(run: ReviewRun | null, extras: ResultExtras): CiResu
     outDir: extras.outDir ?? null,
     payloads: extras.payloads ?? null,
     artifactName: pr !== null && run ? artifactName(pr, run.head) : null,
+    viewerFile: extras.viewerFile ?? null,
     costUsd: run?.meta.costUsd ?? 0,
     wallMs: run?.meta.wallMs ?? 0,
     budgetStopped: run?.meta.budgetStopped === true,
@@ -100,6 +105,7 @@ const RUN_FILES: [string, string][] = [
   ["raw/byClass.json", "byClass.json"],
   [`raw/${FINDINGS_FILE}`, FINDINGS_FILE],
   ["run.json", "run.json"],
+  ["diff.patch", "diff.patch"],
 ];
 
 /**
@@ -131,7 +137,24 @@ export async function writeOutDir(
       }
     }),
   );
-  return copied.filter((name) => name !== null);
+  const written = copied.filter((name) => name !== null);
+  if (written.includes("run.json") && written.includes("diff.patch")) {
+    const viewer = await writeViewerSafely(runId, path.join(outDir, viewerFileName(runId)));
+    if (viewer) written.push(viewer);
+  }
+  return written;
+}
+
+/** Writes the viewer, returning its file name, or null with a warning. A missing viewer never fails the review. */
+async function writeViewerSafely(runId: string, outFile: string): Promise<string | null> {
+  try {
+    const written = await writeViewer(runId, outFile);
+    if (written) return path.basename(written);
+    console.warn("diffloupe: viewer.html is not built (bun run build:viewer); skipping the review viewer");
+  } catch (err) {
+    console.warn(`diffloupe: could not write the review viewer: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  return null;
 }
 
 export async function writeResult(outDir: string, result: CiResult): Promise<void> {

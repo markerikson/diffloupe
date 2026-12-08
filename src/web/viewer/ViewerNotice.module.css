@@ -1,0 +1,23 @@
+.notice {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  align-self: flex-start;
+  padding: 0.2rem 0.3rem 0.2rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--fg-fade);
+  font-size: 12px;
+}
+
+.close {
+  display: inline-flex;
+  padding: 0.15rem;
+  border-radius: var(--radius);
+  color: var(--fg-fade);
+}
+
+.close:hover {
+  background: var(--bg-hover);
+  color: var(--fg);
+}

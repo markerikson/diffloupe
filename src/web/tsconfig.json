@@ -22,6 +22,6 @@
     "verbatimModuleSyntax": true,
     "isolatedModules": true
   },
-  "include": ["./**/*", "../types/review-run.ts", "../server/types.ts"],
+  "include": ["./**/*", "../types/review-run.ts", "../types/viewer.ts", "../server/types.ts"],
   "exclude": ["./**/*.test.ts"]
 }

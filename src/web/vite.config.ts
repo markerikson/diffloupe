@@ -16,7 +16,7 @@ const UNUSED_ID = "\0diffloupe:unused";
 // rules, so those files render as plain text instead of adding ~5 MB of grammars to the npm package.
 // The last row is grammars that others embed through relative imports (cpp, xml, dockerfile,
 // svelte), which ship either way.
-const HIGHLIGHTED_LANGUAGES = new Set([
+export const HIGHLIGHTED_LANGUAGES = new Set([
   ...["typescript", "tsx", "javascript", "jsx", "json", "jsonc", "json5"],
   ...["html", "css", "scss", "vue", "svelte", "graphql", "markdown", "xml", "yaml", "toml", "ini"],
   ...["shellscript", "powershell", "dockerfile", "make", "cmake", "diff", "sql"],
@@ -36,7 +36,7 @@ function plainTextGrammar(): string {
   return `export default [${JSON.stringify(grammar)}];`;
 }
 
-function stubUnusedHighlighterAssets(): Plugin {
+export function stubUnusedHighlighterAssets(): Plugin {
   return {
     name: "diffloupe:stub-unused-highlighter-assets",
     enforce: "pre",

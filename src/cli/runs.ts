@@ -1,7 +1,9 @@
 import { rm } from "node:fs/promises";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { Command, InvalidArgumentError } from "commander";
 import pc from "picocolors";
+import { text } from "../review/core/lib/proc.js";
 import { runMarkdown } from "../review/export.js";
 import { formatRun, formatRunList } from "../review/format-run.js";
 import { chainStats, formatStats, statsByVersion, statsTotals } from "../review/run-stats.js";
@@ -16,6 +18,8 @@ import {
   setFindingStatus,
   type FindingNoteInput,
 } from "../review/run-store.js";
+import { viewerFileName, writeViewer } from "../review/viewer.js";
+import { isWSL, openBrowser } from "../server/browser.js";
 import {
   DISMISS_REASONS,
   type DismissReason,
@@ -63,6 +67,32 @@ export function createRunsCommand(): Command {
         return;
       }
       console.log(options.json ? JSON.stringify({ ...run, state }, null, 2) : formatRun(run, state));
+    });
+
+  runs
+    .command("html")
+    .description("Write a saved run as one HTML file that opens in a browser with no server")
+    .argument("<id>", "Run id")
+    .option("--out <file>", "Where to write it (default: <id>.html in the current directory)")
+    .option("--open", "Open the file in the browser", false)
+    .action(async (id: string, options: { out?: string; open: boolean }) => {
+      await loadOrExit(id);
+      const outFile = path.resolve(options.out ?? viewerFileName(id));
+      let written: string | null;
+      try {
+        written = await writeViewer(id, outFile);
+      } catch (error) {
+        console.error(pc.red(`Could not write ${outFile}: ${error instanceof Error ? error.message : String(error)}`));
+        process.exit(1);
+      }
+      if (!written) {
+        console.error(pc.red("The viewer is not built. Run `bun run build:viewer` in a source checkout."));
+        process.exit(1);
+      }
+      console.log(`wrote ${written}`);
+      if (options.open && !(await openBrowser(await browserFileTarget(written)))) {
+        console.error(pc.yellow(`Could not open a browser; open ${written} yourself.`));
+      }
     });
 
   const triage = (name: string, description: string) =>
@@ -184,6 +214,19 @@ export function parseReason(value: string): DismissReason {
   const reason = DISMISS_REASONS.find((r) => r === value);
   if (!reason) throw new InvalidArgumentError(`must be one of ${DISMISS_REASONS.join(", ")}`);
   return reason;
+}
+
+/** A file URL, or under WSL the Windows path to the file, which the Windows browser can open. */
+async function browserFileTarget(file: string): Promise<string> {
+  if (isWSL()) {
+    try {
+      const windowsPath = (await text("wslpath", ["-w", file])).trim();
+      if (windowsPath) return windowsPath;
+    } catch {
+      // Fall back to the file URL.
+    }
+  }
+  return pathToFileURL(file).href;
 }
 
 function parseKind(value: string): RunKind {

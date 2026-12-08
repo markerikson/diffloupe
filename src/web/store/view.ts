@@ -1,4 +1,5 @@
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
+import { VIEWER } from "../viewer/mode.ts";
 
 export type DiffStyle = "split" | "unified";
 export type ThemeSetting = "system" | "light" | "dark";
@@ -21,8 +22,8 @@ export type SavedView = Pick<ViewState, "diffStyle" | "wrap" | "theme" | "fileTr
 export const STORAGE_KEY = "diffloupe:view";
 
 const defaults: ViewState = {
-  diffStyle: "split",
-  wrap: false,
+  diffStyle: VIEWER ? "unified" : "split",
+  wrap: VIEWER,
   theme: "system",
   fileTreeLayout: "tree",
   sidebar: true,

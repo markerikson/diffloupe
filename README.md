@@ -185,6 +185,7 @@ Runs the server until you stop it. `-C` sets the repository that runs use by def
 | `diffloupe runs show <id> [--json]` | Show a run: groups with their files and findings, walkthrough stops, totals |
 | `diffloupe runs show <id> --markdown [--over-cap]` | Print the findings as markdown, the same text as Copy all in the UI |
 | `diffloupe runs stats [--repo <path\|owner/name>] [--since 30d] [--by-version] [--json]` | For each chain of re-reviews of the same target: findings raised, carried and fixed per round, findings dismissed and still open, cost per fixed finding, and totals (resolution rate for findings on the change, mean rounds, share of chains past three rounds). `--by-version` splits the counts by the hash of the review prompts and of the repo's instructions, which each run records |
+| `diffloupe runs html <id> [--out <file>] [--open]` | Write the run as one self-contained HTML page (`<id>.html` in the current directory by default) that opens in a browser with no server. See [The review viewer](#the-review-viewer) |
 | `diffloupe runs rm <id>` | Delete a run, its artifacts, its scratch files and the git refs that pin its commits |
 | `diffloupe runs prune [--older-than 30d] [--keep 20] [--kind review\|diff] [--yes]` | Delete runs older than the cutoff, except the newest `--keep`, plus scratch files no run owns. Lists what it would delete unless `--yes` is given |
 
@@ -220,6 +221,17 @@ Checks Bun, git, OpenCode, tilth and `gh` (and Claude Code when a `claude-agent`
 - The summary comment gets a "Copy all findings as Markdown" fold. If it would push the comment over GitHub's size limit, the comment links to the `findings.md` file in the run's artifact instead.
 
 `--head` pins the review to the commit the workflow was triggered for, so a push during the run does not change what gets reviewed.
+
+### The review viewer
+
+The review job also writes `<run id>.html` to `--out`: the run page from the web UI, with the run, its diff and the syntax grammars it needs inside one file. Upload it on its own with `actions/upload-artifact@v7` and `archive: false`, and pass the step's `artifact-url` output to the post step as `VIEWER_URL` (see [`examples/github-actions/review.yml`](examples/github-actions/review.yml)). The summary comment then opens with an "Open the interactive review" link: the guided walkthrough and the findings beside the diff, in the browser. Without `VIEWER_URL` the post step leaves that link out.
+
+- Anyone who can read the repository can open the link; GitHub asks for a login first. Without `VIEWER_URL` the link opens the Actions run page instead.
+- Viewed marks and finding status changes in the page last until the tab is closed or reloaded. They are not saved anywhere.
+- Each round uploads its own file. Earlier rounds' links keep working until the artifacts expire (90 days in the example).
+- The zip artifact holds the same file, to open offline.
+
+`diffloupe runs html <id>` writes the same page for a run on your machine.
 
 Review agents may not reach the network. DiffLoupe gathers the PR description and comments itself before any agent starts, the web tools are turned off, and shell commands such as `curl`, `wget`, `gh pr`, `gh api` and `git fetch` are refused, as is inline `node -e`/`bun -e`/`python -c` code that makes a request. That check reads command lines and can be got around, so on CI also limit outbound traffic from the review job to the model provider and GitHub, and keep tokens that can write to the repository out of the review step.
 
@@ -269,6 +281,7 @@ Written to `--out` for every finished, failed, cancelled or skipped run, and pri
   "outDir": "review-out",
   "payloads": "review-out/payloads.json",
   "artifactName": "ai-code-review-42-0123abcde",
+  "viewerFile": "backend-pr42-0123abcdef45-20261021183000.html",
   "costUsd": 1.62,
   "wallMs": 412000,
   "budgetStopped": false,
@@ -294,11 +307,11 @@ Written to `--out` for every finished, failed, cancelled or skipped run, and pri
 }
 ```
 
-`status` is `complete`, `failed`, `cancelled` or `skipped`. `skipReason` is `no-code-files` or `round-limit` (from `--max-rounds`) for a skipped run. `payloads` is `null` when there is nothing to post. `findings.posted` counts the findings in the comments; `minor` counts the ones folded into the summary's "Minor findings" section by the `post.minSeverity` setting; `total` adds the ones over the comment cap, and `bySeverity` counts posted and minor findings. `artifactName` is the name the summary comment links to, so upload `--out` under that name.
+`status` is `complete`, `failed`, `cancelled` or `skipped`. `skipReason` is `no-code-files` or `round-limit` (from `--max-rounds`) for a skipped run. `payloads` is `null` when there is nothing to post. `findings.posted` counts the findings in the comments; `minor` counts the ones folded into the summary's "Minor findings" section by the `post.minSeverity` setting; `total` adds the ones over the comment cap, and `bySeverity` counts posted and minor findings. `artifactName` is the name the summary comment links to, so upload `--out` under that name. `viewerFile` is the review viewer's file name inside `--out`, or `null` when none was written.
 
 `progress` says where the bot's findings from earlier rounds stand after this review, counted by their inline comments: `open` are still unresolved (upheld disputes included), `fixed` were closed out as fixed, `withdrawn` were withdrawn after a dispute, and `upheld` were disputed but still stand and wait for a human reviewer. The `ThisRound` counts are the part of `fixed` and `withdrawn` this review decided, and `new` is the number of findings this review raised. When `new` stays above zero round after round and `fixedThisRound` stays at zero, the rounds are not converging. `progress` is `null` when nothing was reviewed. `run.json` keeps the same counts under `roundProgress`.
 
-`--out` also holds `review.md`, `payloads.json`, `findings.md`, `record.json`, `units.json`, `byClass.json`, `run.json` and the detail report `<run id>.detail.md`. Files a run did not produce are left out.
+`--out` also holds `review.md`, `payloads.json`, `findings.md`, `record.json`, `units.json`, `byClass.json`, `run.json`, `diff.patch`, the detail report `<run id>.detail.md` and the review viewer `<run id>.html`. Files a run did not produce are left out.
 
 ### Failing the check on findings
 
@@ -449,10 +462,10 @@ bun run dev:web    # Vite dev server for the web UI on :5173, proxying /api to a
 bun test src       # unit tests
 bun run typecheck
 bun run lint
-bun run build      # CLI bundle plus the web UI in dist/web
+bun run build      # CLI bundle, the web UI in dist/web, and the review viewer in dist/viewer.html
 ```
 
-The server serves the web UI from `dist/web`, so after changing web code, `bun run build:web` and a page reload are enough.
+The server serves the web UI from `dist/web`, so after changing web code, `bun run build:web` and a page reload are enough. The review viewer is a separate build of the same pages: run `bun run build:viewer` before `diffloupe runs html` or a headless review picks the change up.
 
 **Tech stack:** Bun, TypeScript, Commander, ArkType, Hono, React, Redux Toolkit, TanStack Router, `@pierre/diffs`
 

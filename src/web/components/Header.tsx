@@ -2,6 +2,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import PhColumns from "~icons/ph/columns";
 import PhDesktop from "~icons/ph/desktop";
+import PhGithubLogo from "~icons/ph/github-logo";
 import PhHouse from "~icons/ph/house";
 import PhListBullets from "~icons/ph/list-bullets";
 import PhMoon from "~icons/ph/moon";
@@ -23,6 +24,9 @@ import { runKind } from "../../types/review-run.ts";
 import { errorMessage } from "../routes/root.tsx";
 import { useStartRunMutation, type RunWithProgress } from "../store/api.ts";
 import { useAppDispatch, useAppSelector } from "../store/hooks.ts";
+import { readBakedData } from "../viewer/baked-data.ts";
+import { VIEWER } from "../viewer/mode.ts";
+import { ViewerNotice } from "../viewer/ViewerNotice.tsx";
 import {
   diffStyleSet,
   fileTreeLayoutSet,
@@ -255,9 +259,17 @@ export function Header({ run, tree, visible, collapseActions }: HeaderProps) {
     <header ref={ref} data-app-header className={styles.header} data-hidden={hidden} data-scrolled={scrolled}>
       <div className={styles.inner}>
         <div className={styles.row}>
-          <Link to="/" className={styles.home} title="All runs">
-            <PhHouse aria-hidden />
-          </Link>
+          {!VIEWER ? (
+            <Link to="/" className={styles.home} title="All runs">
+              <PhHouse aria-hidden />
+            </Link>
+          ) : (
+            target.kind === "pr" && (
+              <a href={target.url} className={styles.home} title="Open the pull request on GitHub" target="_blank" rel="noreferrer">
+                <PhGithubLogo aria-hidden />
+              </a>
+            )
+          )}
           <StatusBadge status={run.status} compact />
           <h1 className={styles.title}>
             {target.kind === "pr" ? (
@@ -283,9 +295,10 @@ export function Header({ run, tree, visible, collapseActions }: HeaderProps) {
           </span>
           <span>{plural(run.files.length, "file")}</span>
           <DiffStats additions={totals.additions} deletions={totals.deletions} />
-          {run.round !== undefined && run.round > 1 && <span title={roundTitle(run)}>Round {run.round}</span>}
+          {run.round !== undefined && (VIEWER || run.round > 1) && <span title={roundTitle(run)}>Round {run.round}</span>}
           <span className={styles.right}>
-            {isDiff && !run.repo.remote && <ReviewButton run={run} />}
+            {!VIEWER && isDiff && !run.repo.remote && <ReviewButton run={run} />}
+            {VIEWER && <span title={`Written ${readBakedData().generatedAt}`}>DiffLoupe {readBakedData().version}</span>}
             <span title={run.repo.root}>{run.repo.slug ?? run.repo.root}</span>
             <span>{formatRelative(run.createdAt)}</span>
             {(!isDiff || cost > 0) && <span title="Model cost">{formatCost(cost)}</span>}
@@ -297,6 +310,7 @@ export function Header({ run, tree, visible, collapseActions }: HeaderProps) {
             {isDiff ? "Run" : "Review"} failed: {run.error}
           </p>
         )}
+        {VIEWER && run.status !== "running" && <ViewerNotice />}
         {(!wide || !sidebar) && <GroupTabs tree={tree} visible={visible} />}
       </div>
     </header>

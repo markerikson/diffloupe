@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>DiffLoupe review</title>
+    <script>
+      try {
+        const theme = JSON.parse(localStorage.getItem("diffloupe:view") ?? "{}").theme;
+        if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
+      } catch {}
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="application/json" id="dl-data">__DL_DATA__</script>
+    <!--__DL_LANGS__-->
+    <script type="module" src="./main.tsx"></script>
+  </body>
+</html>

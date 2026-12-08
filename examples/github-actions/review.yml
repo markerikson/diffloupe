@@ -47,6 +47,7 @@ jobs:
       skip-reason: ${{ steps.result.outputs.skip-reason }}
       artifact: ${{ steps.result.outputs.artifact }}
       artifact_url: ${{ steps.upload.outputs.artifact-url }}
+      viewer_url: ${{ steps.upload-viewer.outputs.artifact-url }}
     steps:
       # Outside the workspace, so the review never reads its own output.
       - run: echo "OUT=$RUNNER_TEMP/diffloupe-out" >> "$GITHUB_ENV"
@@ -128,6 +129,7 @@ jobs:
           echo "reviewed=$(jq -r '.reviewed' "$OUT/result.json")" >> "$GITHUB_OUTPUT"
           echo "skip-reason=$(jq -r '.skipReason // empty' "$OUT/result.json")" >> "$GITHUB_OUTPUT"
           echo "artifact=$(jq -r '.artifactName // empty' "$OUT/result.json")" >> "$GITHUB_OUTPUT"
+          echo "viewer=$(jq -r '.viewerFile // empty' "$OUT/result.json")" >> "$GITHUB_OUTPUT"
           jq -r '"**\(.status)** — \(.findings.posted) finding(s), $\(.costUsd * 100 | round / 100), round \(.round)"' \
             "$OUT/result.json" >> "$GITHUB_STEP_SUMMARY"
           if [ -f "$OUT/findings.md" ]; then
@@ -139,10 +141,22 @@ jobs:
       - name: Upload review
         id: upload
         if: always() && steps.result.outputs.artifact != ''
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.result.outputs.artifact }}
           path: ${{ runner.temp }}/diffloupe-out/
+          retention-days: 90
+
+      # The review viewer as a single file, unzipped, so its artifact URL opens
+      # the page in the browser. The summary comment links it. `archive: false`
+      # needs upload-artifact v7 or later.
+      - name: Upload viewer
+        id: upload-viewer
+        if: always() && steps.result.outputs.viewer != ''
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ runner.temp }}/diffloupe-out/${{ steps.result.outputs.viewer }}
+          archive: false
           retention-days: 90
 
   post:
@@ -169,7 +183,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: ${{ needs.review.outputs.artifact }}
           path: review
@@ -180,6 +194,7 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           HEAD: ${{ github.event.pull_request.head.sha }}
           ARTIFACT_URL: ${{ needs.review.outputs.artifact_url }}
+          VIEWER_URL: ${{ needs.review.outputs.viewer_url }}
           DRY_RUN: "0"
         run: bun diffloupe/src/review/post.ts review/payloads.json
 

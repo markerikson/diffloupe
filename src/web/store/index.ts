@@ -32,6 +32,10 @@ export type AppDispatch = AppStore["dispatch"];
 listener.startListening.withTypes<RootState, AppDispatch>()({
   matcher: isAnyOf(diffStyleSet, wrapToggled, themeSet, fileTreeLayoutSet, sidebarToggled),
   effect: (_action, { getState }) => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(selectSavedView(getState())));
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(selectSavedView(getState())));
+    } catch {
+      // Storage can be blocked or full; the preference then lasts for this page only.
+    }
   },
 });

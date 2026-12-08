@@ -24,6 +24,7 @@ import { formatDiffSummary, formatRunSummary } from "./format-run.ts";
 import type { ReviewCommandOptions } from "./options.ts";
 import { readRunMarkdown, requestFromOptions } from "./run-driver.ts";
 import { dataDir, loadRun, runDir } from "./run-store.ts";
+import { viewerFileName } from "./viewer.ts";
 
 export { dataDir };
 
@@ -109,9 +110,11 @@ async function report(
   const postable = status === "complete" || skipReason === "round-limit";
   const rawPayloads = path.join(dir, "raw", "payloads.json");
   let payloads = postable && (await Bun.file(rawPayloads).exists()) ? rawPayloads : null;
+  let viewerFile: string | null = null;
   if (outDir) {
     const written = await writeOutDir(id, outDir, { payloads: postable });
     payloads = written.includes("payloads.json") ? path.join(outDir, "payloads.json") : null;
+    viewerFile = written.includes(viewerFileName(id)) ? viewerFileName(id) : null;
   }
   const result = buildResult(run, {
     id,
@@ -119,6 +122,7 @@ async function report(
     runDir: dir,
     outDir,
     payloads,
+    viewerFile,
     skippedSlices,
     ...(opts.github ? { round: await githubRound(dir) } : {}),
     skipReason,
