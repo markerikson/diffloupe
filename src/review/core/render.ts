@@ -732,6 +732,8 @@ export function renderReview(o: {
   const detailName = o.detailFile ?? "review-detail.md";
   if (evidenceOrder.length || stopCount || overCap.length || checked.length > 8) {
     const viewer = runId && o.viewer ? viewerLink({ server, slug, actionsRun: runId, runId: o.viewer.runId }) : null;
+    // The post step drops this paragraph when no viewer was uploaded, so the
+    // detail line below has to stand on its own.
     if (viewer) {
       const contents = [
         stopCount
@@ -745,21 +747,15 @@ export function renderReview(o: {
           " Opens in the browser for anyone with access to this repo.",
       );
       s.push("");
-      s.push(
-        `📄 [Full review detail](${server}/${slug}/actions/runs/${runId}) (the` +
-          ` \`${artifactName(o.pr ?? "", o.head)}\` zip; \`${detailName}\` has the raw evidence, for` +
-          " reading or for an agent). Links expire 90 days after the run.",
-      );
-    } else {
-      s.push(
-        runId
-          ? `📄 **[Full review detail](${server}/${slug}/actions/runs/${runId})** — download the` +
-              ` \`${artifactName(o.pr ?? "", o.head)}\` artifact and open \`${detailName}\`` +
-              " for the walkthrough and the evidence behind each finding. Artifacts expire 90 days" +
-              " after the run."
-          : `📄 Full walkthrough and evidence: \`${o.detailPath ?? detailName}\`.`,
-      );
     }
+    s.push(
+      runId
+        ? `📄 **[Full review detail](${server}/${slug}/actions/runs/${runId})** — download the` +
+            ` \`${artifactName(o.pr ?? "", o.head)}\` artifact and open \`${detailName}\`` +
+            " for the walkthrough and the evidence behind each finding. Artifacts expire 90 days" +
+            " after the run."
+        : `📄 Full walkthrough and evidence: \`${o.detailPath ?? detailName}\`.`,
+    );
     s.push("");
   }
 

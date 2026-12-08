@@ -224,7 +224,7 @@ Checks Bun, git, OpenCode, tilth and `gh` (and Claude Code when a `claude-agent`
 
 ### The review viewer
 
-The review job also writes `<run id>.html` to `--out`: the run page from the web UI, with the run, its diff and the syntax grammars it needs inside one file. Upload it on its own with `actions/upload-artifact@v7` and `archive: false`, and pass the step's `artifact-url` output to the post step as `VIEWER_URL` (see [`examples/github-actions/review.yml`](examples/github-actions/review.yml)). The summary comment then opens with an "Open the interactive review" link: the guided walkthrough and the findings beside the diff, in the browser.
+The review job also writes `<run id>.html` to `--out`: the run page from the web UI, with the run, its diff and the syntax grammars it needs inside one file. Upload it on its own with `actions/upload-artifact@v7` and `archive: false`, and pass the step's `artifact-url` output to the post step as `VIEWER_URL` (see [`examples/github-actions/review.yml`](examples/github-actions/review.yml)). The summary comment then opens with an "Open the interactive review" link: the guided walkthrough and the findings beside the diff, in the browser. Without `VIEWER_URL` the post step leaves that link out.
 
 - Anyone who can read the repository can open the link; GitHub asks for a login first. Without `VIEWER_URL` the link opens the Actions run page instead.
 - Viewed marks and finding status changes in the page last until the tab is closed or reloaded. They are not saved anywhere.

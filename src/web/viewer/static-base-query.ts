@@ -16,12 +16,12 @@ const fail = (status: number, error: string): Result => ({
 
 /**
  * Answers the run page's API calls from the data baked into a viewer file.
- * Reviewer state lives in memory and starts empty on every load.
+ * Reviewer state lives in memory and starts from the baked state on every load.
  */
 export function createStaticBaseQuery(data: ViewerData): BaseQuery {
   const { run, patch } = data;
   const base = `/runs/${encodeURIComponent(run.id)}`;
-  let state: RunUserState = emptyState();
+  let state: RunUserState = data.state ?? emptyState();
 
   const change = (toOp: () => StateOp | type.errors): Result => {
     const op = toOp();

@@ -87,17 +87,20 @@ describe("linkViewer", () => {
     expect(out).toContain(detailLine);
   });
 
-  test("ignores a URL that is not an artifact of this repo", () => {
-    const body = `${viewerLine}\n${detailLine}`;
-    expect(linkViewer(body, "https://evil.example/acme/app/actions/runs/1/artifacts/9", SLUG)).toBe(body);
-    expect(linkViewer(body, "https://github.com/other/app/actions/runs/1/artifacts/9", SLUG)).toBe(body);
-    expect(linkViewer(body, `${VIEWER}#x`, SLUG)).toBe(body);
-    expect(linkViewer(body, " ", SLUG)).toBe(body);
+  test("drops the viewer paragraph without a URL that is an artifact of this repo", () => {
+    const body = `intro\n\n${viewerLine}: the whole diff.\n\n${detailLine}\n`;
+    const without = `intro\n\n${detailLine}\n`;
+    expect(linkViewer(body, undefined, SLUG)).toBe(without);
+    expect(linkViewer(body, " ", SLUG)).toBe(without);
+    expect(linkViewer(body, "https://evil.example/acme/app/actions/runs/1/artifacts/9", SLUG)).toBe(without);
+    expect(linkViewer(body, "https://github.com/other/app/actions/runs/1/artifacts/9", SLUG)).toBe(without);
+    expect(linkViewer(body, `${VIEWER}#x`, SLUG)).toBe(without);
   });
 
   test("keeps the earlier review's links on a stopped summary", () => {
-    const body = `<!-- ai-review kind=stopped round=4 -->\n${viewerLine}`;
+    const body = `<!-- ai-review kind=stopped round=4 -->\n${viewerLine}\n\n${detailLine}`;
     expect(linkViewer(body, VIEWER, SLUG)).toBe(body);
+    expect(linkViewer(body, undefined, SLUG)).toBe(body);
   });
 
   test("keeps the run links when the swap would pass the comment limit", () => {

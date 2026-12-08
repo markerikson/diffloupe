@@ -142,15 +142,19 @@ export function linkDetailArtifact(body: string, artifactUrl?: string): string {
 /**
  * Points the summary's review viewer links at the uploaded viewer file. The
  * review wrote them against the run page with the route in the fragment; the
- * fragment stays, so each link still opens its stop or finding. Like
+ * fragment stays, so each link still opens its stop or finding. With no usable
+ * URL (the viewer was not written or not uploaded) the "Open the interactive
+ * review" paragraph is dropped, since it would only open the run page. Like
  * `linkDetailArtifact`, a stopped summary and a swap that would pass the limit
  * keep their links.
  */
 export function linkViewer(body: string, viewerUrl: string | undefined, slug: string): string {
+  if (findMarker(body, "stopped")) return body;
   const url = viewerUrl?.trim();
-  if (!url || findMarker(body, "stopped")) return body;
   const repo = escapeRegExp(slug);
-  if (!new RegExp(`^https://github\\.com/${repo}/actions/runs/\\d+/artifacts/\\d+$`).test(url)) return body;
+  if (!url || !new RegExp(`^https://github\\.com/${repo}/actions/runs/\\d+/artifacts/\\d+$`).test(url)) {
+    return body.replace(/^🧭 \*\*\[Open the interactive review\]\([^\s()]*\)\*\*[^\n]*\n\n/m, "");
+  }
   const runLink = new RegExp(`\\(https://[^\\s()#]+/${repo}/actions/runs/\\d+(#/runs/[^\\s()]*)\\)`, "g");
   const linked = body.replace(runLink, (_match, fragment: string) => `(${url}${fragment})`);
   return linked.length <= COMMENT_LIMIT ? linked : body;

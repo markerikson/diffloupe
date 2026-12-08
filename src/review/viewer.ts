@@ -9,7 +9,7 @@ import { getFiletypeFromFileName } from "@pierre/diffs";
 import type { ReviewRun } from "../types/review-run.ts";
 import { VIEWER_DATA_PLACEHOLDER, VIEWER_LANGS_PLACEHOLDER, type ViewerData } from "../types/viewer.ts";
 import { VERSION } from "../version.ts";
-import { loadRun, runDir } from "./run-store.ts";
+import { loadRun, loadState, runDir } from "./run-store.ts";
 
 export type { ViewerData };
 
@@ -88,11 +88,12 @@ export function findViewerDir(moduleDir: string = import.meta.dir): string | nul
 export async function writeViewer(runId: string, outFile: string, viewerDir = findViewerDir()): Promise<string | null> {
   if (!viewerDir) return null;
   const langsDir = path.join(viewerDir, "viewer-langs");
-  const [shell, indexText, run, patch] = await Promise.all([
+  const [shell, indexText, run, patch, state] = await Promise.all([
     readFile(path.join(viewerDir, "viewer.html"), "utf8"),
     readFile(path.join(langsDir, "index.json"), "utf8"),
     loadRun(runId),
     readFile(path.join(runDir(runId), "diff.patch"), "utf8"),
+    loadState(runId),
   ]);
   const index = JSON.parse(indexText) as GrammarIndex;
   const langs = runLanguages(run);
@@ -100,7 +101,7 @@ export async function writeViewer(runId: string, outFile: string, viewerDir = fi
   const grammars = new Map(
     await Promise.all([...names].map(async (n) => [n, await readFile(path.join(langsDir, `${n}.json`), "utf8")] as const)),
   );
-  const data: ViewerData = { run, patch, version: VERSION, generatedAt: new Date().toISOString() };
+  const data: ViewerData = { run, patch, state, version: VERSION, generatedAt: new Date().toISOString() };
   const html = fillViewer(shell, data, langBlocks(langs, index, (n) => grammars.get(n) ?? "{}"));
   await mkdir(path.dirname(outFile), { recursive: true });
   await writeFile(outFile, html);

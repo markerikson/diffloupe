@@ -43,6 +43,16 @@ describe("createStaticBaseQuery", () => {
     expect(accepted.data).toMatchObject({ findingStatus: { [id]: "accepted" } });
   });
 
+  test("starts from the baked state when the file carries one", async () => {
+    const fixture = loadFixture("large-pr");
+    const run = fixture.build();
+    const id = run.findings[0]!.id;
+    const state = { reviewedFiles: {}, findingStatus: { [id]: "accepted" as const }, comments: [] };
+    const query = createStaticBaseQuery({ run, patch: fixture.patch, state, version: "0.0.0", generatedAt: "" });
+    const res = await query(`/runs/${encodeURIComponent(run.id)}/state`, {} as BaseQueryApi, {});
+    expect(res.data).toEqual(state);
+  });
+
   test("bad bodies and unknown ids are 400s; anything else is a 404", async () => {
     const { call, base } = setup();
     expect((await call({ url: `${base}/state/files`, method: "PUT", body: { path: 1 } })).error).toMatchObject({ status: 400 });

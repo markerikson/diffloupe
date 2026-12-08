@@ -7,7 +7,7 @@ import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
 import type { ReviewRun } from "../types/review-run.ts";
 import { VIEWER_DATA_ID, VIEWER_DATA_PLACEHOLDER, VIEWER_LANGS_PLACEHOLDER, type ViewerData } from "../types/viewer.ts";
 import { loadFixture } from "./__fixtures__/load.ts";
-import { runDir, writeRun } from "./run-store.ts";
+import { runDir, updateState, writeRun } from "./run-store.ts";
 import { collectGrammars, type GrammarSet } from "./viewer-grammars.ts";
 import { fillViewer, langBlocks, runLanguages, writeViewer } from "./viewer.ts";
 
@@ -134,6 +134,8 @@ describe("writeViewer", () => {
     await mkdir(runDir(run.id), { recursive: true });
     await writeRun(run);
     await writeFile(path.join(runDir(run.id), "diff.patch"), fixture.patch);
+    const reviewed = run.files[0]!.path;
+    const state = await updateState(run.id, { op: "reviewed", paths: [reviewed], value: true });
 
     const out = path.join(tmp, "out", `${run.id}.html`);
     expect(await writeViewer(run.id, out, viewerDir)).toBe(out);
@@ -141,6 +143,7 @@ describe("writeViewer", () => {
     const data = JSON.parse(dataBlock(html)) as ViewerData;
     expect(data.run.id).toBe(run.id);
     expect(data.patch).toBe(fixture.patch);
+    expect(data.state).toEqual(state);
     const embedded = [...html.matchAll(/data-lang="([^"]+)"/g)].map((m) => m[1]);
     expect(embedded.length).toBeGreaterThan(0);
     for (const lang of embedded) expect(runLanguages(run).has(lang!)).toBe(true);
