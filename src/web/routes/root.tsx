@@ -2,6 +2,8 @@ import { createRootRouteWithContext, Link, Outlet, useRouter, type ErrorComponen
 import { lazy, Suspense, useEffect } from "react";
 import { useAppSelector } from "../store/hooks.ts";
 import type { AppStore } from "../store/index.ts";
+import { readBakedData } from "../viewer/baked-data.ts";
+import { VIEWER } from "../viewer/mode.ts";
 import { selectTheme } from "../store/view.ts";
 import styles from "./root.module.css";
 
@@ -34,12 +36,23 @@ function RootLayout() {
   );
 }
 
+function HomeLink() {
+  if (VIEWER) {
+    return (
+      <Link to="/runs/$runId" params={{ runId: readBakedData().run.id }}>
+        Back to the review
+      </Link>
+    );
+  }
+  return <Link to="/">Back to runs</Link>;
+}
+
 function NotFound() {
   return (
     <main className={styles.message}>
       <h1>Not found</h1>
       <p>There is nothing at this address.</p>
-      <Link to="/">Back to runs</Link>
+      <HomeLink />
     </main>
   );
 }
@@ -54,7 +67,7 @@ export function RouteError({ error }: ErrorComponentProps) {
         <button type="button" className={styles.button} onClick={() => void router.invalidate()}>
           Retry
         </button>
-        <Link to="/">Back to runs</Link>
+        <HomeLink />
       </div>
     </main>
   );

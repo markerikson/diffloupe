@@ -78,6 +78,8 @@ export function renderReview(o: {
   detailFile?: string | undefined;
   /** Where the detail document sits on disk, shown when there is no Actions run to link to. */
   detailPath?: string | undefined;
+  /** The saved run the CI job writes a review viewer for. Linked only inside an Actions run. */
+  viewer?: { runId: string } | undefined;
   /**
    * Set when the slice reviewers did not run at all, so an empty finding list
    * carries no information about the code. Without it the comment reads as an
@@ -729,14 +731,35 @@ export function renderReview(o: {
   const server = process.env.GITHUB_SERVER_URL ?? "https://github.com";
   const detailName = o.detailFile ?? "review-detail.md";
   if (evidenceOrder.length || stopCount || overCap.length || checked.length > 8) {
-    s.push(
-      runId
-        ? `📄 **[Full review detail](${server}/${slug}/actions/runs/${runId})** — download the` +
-            ` \`${artifactName(o.pr ?? "", o.head)}\` artifact and open \`${detailName}\`` +
-            " for the walkthrough and the evidence behind each finding. Artifacts expire 90 days" +
-            " after the run."
-        : `📄 Full walkthrough and evidence: \`${o.detailPath ?? detailName}\`.`,
-    );
+    const viewer = runId && o.viewer ? viewerLink({ server, slug, actionsRun: runId, runId: o.viewer.runId }) : null;
+    if (viewer) {
+      const contents = [
+        stopCount
+          ? `the guided walkthrough (${chapters.length} ${chapters.length === 1 ? "part" : "parts"},` +
+            ` ${stopCount} ${stopCount === 1 ? "stop" : "stops"})`
+          : null,
+        o.findings.length ? "every finding in the diff" : "the whole diff",
+      ].filter(Boolean);
+      s.push(
+        `🧭 **[Open the interactive review](${viewer})**: ${contents.join(" and ")}.` +
+          " Opens in the browser for anyone with access to this repo.",
+      );
+      s.push("");
+      s.push(
+        `📄 [Full review detail](${server}/${slug}/actions/runs/${runId}) (the` +
+          ` \`${artifactName(o.pr ?? "", o.head)}\` zip; \`${detailName}\` has the raw evidence, for` +
+          " reading or for an agent). Links expire 90 days after the run.",
+      );
+    } else {
+      s.push(
+        runId
+          ? `📄 **[Full review detail](${server}/${slug}/actions/runs/${runId})** — download the` +
+              ` \`${artifactName(o.pr ?? "", o.head)}\` artifact and open \`${detailName}\`` +
+              " for the walkthrough and the evidence behind each finding. Artifacts expire 90 days" +
+              " after the run."
+          : `📄 Full walkthrough and evidence: \`${o.detailPath ?? detailName}\`.`,
+      );
+    }
     s.push("");
   }
 
@@ -1017,6 +1040,16 @@ export function artifactName(pr: string | number, head: string): string {
   return `ai-code-review-${pr}-${head.slice(0, 9)}`;
 }
 
+/**
+ * A link into the review viewer uploaded by an Actions run. It points at the
+ * run page, since the viewer artifact is uploaded after the summary is written;
+ * the post job swaps the run page for the artifact URL and keeps the fragment.
+ * `search` is the run route's query, such as `?stop=c1-s2`.
+ */
+export function viewerLink(o: { server: string; slug: string; actionsRun: string; runId: string; search?: string }): string {
+  return `${o.server}/${o.slug}/actions/runs/${o.actionsRun}#/runs/${encodeURIComponent(o.runId)}${o.search ?? ""}`;
+}
+
 /** File the full findings Markdown is saved under in the run artifact. */
 export const FINDINGS_FILE = "findings.md";
 
@@ -1163,6 +1196,7 @@ export async function writeArtifacts(o: {
     pr: o.pr,
     detailFile,
     detailPath: path.join(o.dir, detailFile),
+    viewer: o.local ? undefined : { runId: o.tag },
     head: o.head,
     findings,
     intentAlignment: o.intentAlignment,

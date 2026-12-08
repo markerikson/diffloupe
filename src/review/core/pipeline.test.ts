@@ -522,6 +522,41 @@ describe("renderReview detail split", () => {
     }
   });
 
+  it("links the review viewer through the Actions run when it runs in Actions", () => {
+    const before = process.env.GITHUB_RUN_ID;
+    process.env.GITHUB_RUN_ID = "998877";
+    try {
+      const out = renderReview({
+        ...base,
+        pr: "13204",
+        repo: "acme/app",
+        findings: [finding({})],
+        detailFile: "ci-13204.detail.md",
+        viewer: { runId: "ci-13204-abc" },
+      });
+      expect(out.summary).toContain(
+        "[Open the interactive review](https://github.com/acme/app/actions/runs/998877#/runs/ci-13204-abc)",
+      );
+      expect(out.summary).toContain("every finding in the diff");
+      expect(out.summary).toContain("[Full review detail](https://github.com/acme/app/actions/runs/998877)");
+      expect(out.summary).toContain("ci-13204.detail.md");
+    } finally {
+      if (before === undefined) delete process.env.GITHUB_RUN_ID;
+      else process.env.GITHUB_RUN_ID = before;
+    }
+  });
+
+  it("leaves the viewer out when there is no Actions run", () => {
+    const before = process.env.GITHUB_RUN_ID;
+    delete process.env.GITHUB_RUN_ID;
+    try {
+      const out = renderReview({ ...base, findings: [finding({})], viewer: { runId: "local-1" } });
+      expect(out.summary).not.toContain("interactive review");
+    } finally {
+      if (before !== undefined) process.env.GITHUB_RUN_ID = before;
+    }
+  });
+
   it("points at the file on disk when there is no run to link", () => {
     const before = process.env.GITHUB_RUN_ID;
     delete process.env.GITHUB_RUN_ID;

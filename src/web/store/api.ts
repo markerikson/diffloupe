@@ -1,4 +1,4 @@
-import { createApi, fetchBaseQuery } from "@reduxjs/toolkit/query/react";
+import { createApi } from "@reduxjs/toolkit/query/react";
 import { type } from "arktype";
 import {
   HealthResponseSchema,
@@ -15,6 +15,7 @@ import {
 } from "../../types/review-run.ts";
 import { withGroups } from "../../review/run-groups.ts";
 import { applyStateOp, type StateOp } from "../../review/state-ops.ts";
+import { baseQuery } from "./base-query.ts";
 import { followRunEvents } from "./run-events.ts";
 
 export interface RunProgress {
@@ -42,7 +43,7 @@ const emptyProgress = (): RunProgress => ({
 
 export const api = createApi({
   reducerPath: "api",
-  baseQuery: fetchBaseQuery({ baseUrl: "/api" }),
+  baseQuery,
   tagTypes: ["Run", "RunList", "RunState"],
   onSchemaFailure: (error, info) => {
     console.error(`[diffloupe] ${info.endpoint} ${error.schemaName} failed:`, error.issues);
